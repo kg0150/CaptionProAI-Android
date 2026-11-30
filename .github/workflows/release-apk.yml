@@ -1,0 +1,129 @@
+name: Build Caption Pro AI Release APK
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    name: Build & Upload CaptionProAI Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Ensure Gradle wrapper is available
+        run: |
+          if [ ! -f "./gradlew" ]; then
+            echo "Generating Gradle wrapper for CI..."
+            gradle wrapper --gradle-version 9.3.1
+          fi
+          chmod +x ./gradlew
+
+      - name: Configure release signing keystore
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/release-upload-key.jks"
+          if [ -n "$SECRET_KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ] && [ -n "$SECRET_KEY_PASS" ]; then
+            echo "$SECRET_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+            STORE_PASS="$SECRET_STORE_PASS"
+            KEY_PASS="$SECRET_KEY_PASS"
+          else
+            echo "No repository signing secrets found; generating ephemeral upload keystore for CI APK."
+            STORE_PASS="captionpro_ci_release"
+            KEY_PASS="$STORE_PASS"
+            rm -f "$KEYSTORE_FILE"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=CaptionProAI, OU=Mobile, O=CaptionProAI, L=Unknown, ST=Unknown, C=US"
+          fi
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+      - name: Build Release APK with automatic retry
+        run: |
+          set -o pipefail
+          MAX_ATTEMPTS=3
+          ATTEMPT=1
+          while [ $ATTEMPT -le $MAX_ATTEMPTS ]; do
+            echo "=== Release APK Build Attempt $ATTEMPT of $MAX_ATTEMPTS ==="
+            if ./gradlew assembleRelease --no-daemon --stacktrace; then
+              echo "Release build succeeded on attempt $ATTEMPT."
+              exit 0
+            fi
+            echo "Build attempt $ATTEMPT failed. Applying recovery steps..."
+            if [ $ATTEMPT -eq 1 ]; then
+              ./gradlew --stop || true
+              ./gradlew assembleRelease --refresh-dependencies --no-daemon --stacktrace && exit 0 || true
+            fi
+            ATTEMPT=$((ATTEMPT + 1))
+            sleep 3
+          done
+          echo "Release build failed after $MAX_ATTEMPTS attempts."
+          exit 1
+
+      - name: Package and verify release/CaptionProAI.apk
+        run: |
+          mkdir -p release
+          SOURCE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
+          if [ -z "$SOURCE_APK" ] || [ ! -f "$SOURCE_APK" ]; then
+            echo "ERROR: No release APK found under app/build/outputs/apk/release/"
+            exit 1
+          fi
+          cp "$SOURCE_APK" release/CaptionProAI.apk
+          if [ ! -f "release/CaptionProAI.apk" ] || [ ! -s "release/CaptionProAI.apk" ]; then
+            echo "ERROR: release/CaptionProAI.apk does not exist or is empty!"
+            exit 1
+          fi
+          APK_SIZE=$(wc -c < release/CaptionProAI.apk)
+          echo "Verified release/CaptionProAI.apk ($APK_SIZE bytes)"
+          ls -lh release/CaptionProAI.apk
+          sha256sum release/CaptionProAI.apk
+
+      - name: Upload CaptionProAI-Release-APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CaptionProAI-Release-APK
+          path: release/CaptionProAI.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/CaptionProAI.apk

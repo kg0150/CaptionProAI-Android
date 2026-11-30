@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Caption Pro AI</string>
+    <string name="app_tagline">AI Auto-Captions for Reels &amp; Podcasts</string>
+    <string name="languages_supported">Urdu • Hindi • English</string>
+    <string name="upload_video_cta">Upload Video</string>
+    <string name="browse_files_cta">Browse Files</string>
+    <string name="generate_captions_cta">Generate AI Captions</string>
+    <string name="export_video_cta">Export Video</string>
+    <string name="cancel_export_cta">Cancel Export</string>
+    <string name="share_video_cta">Share Video</string>
+    <string name="preview_exported_cta">Watch Export</string>
+    <string name="done_cta">Done</string>
+    <string name="retry_cta">Try Again</string>
+    <string name="back_cd">Navigate back</string>
+    <string name="play_pause_cd">Play or pause video</string>
+    <string name="seek_back_cd">Rewind 5 seconds</string>
+    <string name="seek_forward_cd">Forward 5 seconds</string>
+    <string name="app_logo_cd">Caption Pro AI logo</string>
+    <string name="edit_phrase_cd">Edit caption phrase</string>
+    <string name="delete_phrase_cd">Delete caption phrase</string>
+</resources>

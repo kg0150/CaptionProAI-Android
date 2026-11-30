@@ -1,0 +1,6 @@
+{
+  "name": "Caption Pro AI",
+  "description": "AI auto-captioning Android app for Urdu, Hindi, and English videos with customizable reels-style glowing captions and video export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
