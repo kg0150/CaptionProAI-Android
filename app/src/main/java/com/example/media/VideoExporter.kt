@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import androidx.core.content.res.ResourcesCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
@@ -57,24 +58,24 @@ class DynamicCaptionBitmapOverlay(
     private var overlayHeight = 1920
     private var bitmapA: Bitmap? = null
     private var bitmapB: Bitmap? = null
+    private var transparentBitmap: Bitmap? = null
     private var useA = true
-    private val transparentBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply {
-        eraseColor(Color.TRANSPARENT)
-    }
 
     private var lastKey: String? = null
-    private var lastReturnedBitmap: Bitmap = transparentBitmap
+    private var lastReturnedBitmap: Bitmap? = null
 
     override fun configure(videoSize: Size) {
         super.configure(videoSize)
-        // Cap overlay canvas to 1080px max dimension for fast GPU upload while preserving aspect ratio
         val maxDim = maxOf(videoSize.width, videoSize.height).coerceAtLeast(1)
-        val downscale = if (maxDim > 1080) 1080f / maxDim.toFloat() else 1f
+        val downscale = if (maxDim > 1920) 1920f / maxDim.toFloat() else 1f
         overlayWidth = (videoSize.width * downscale).toInt().coerceAtLeast(64)
         overlayHeight = (videoSize.height * downscale).toInt().coerceAtLeast(64)
 
-        bitmapA?.recycle()
-        bitmapB?.recycle()
+        recycleBitmaps()
+        // Keep transparentBitmap the exact same dimensions so getTextureSize() stays constant across all frames
+        transparentBitmap = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.TRANSPARENT)
+        }
         bitmapA = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
         bitmapB = Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
         lastKey = null
@@ -82,23 +83,24 @@ class DynamicCaptionBitmapOverlay(
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val fallback = transparentBitmap ?: Bitmap.createBitmap(overlayWidth, overlayHeight, Bitmap.Config.ARGB_8888)
         val currentMs = presentationTimeUs / 1000L
         val phrase = CaptionRenderer.findActivePhrase(phrases, currentMs)
         if (phrase == null) {
-            lastKey = null
-            lastReturnedBitmap = transparentBitmap
-            return transparentBitmap
+            lastKey = "EMPTY"
+            lastReturnedBitmap = fallback
+            return fallback
         }
 
         val wordIdx = CaptionRenderer.findActiveWordIndex(phrase, currentMs)
         val key = "${phrase.id}_$wordIdx"
         if (key == lastKey) {
-            return lastReturnedBitmap
+            return lastReturnedBitmap ?: fallback
         }
 
         val target = if (useA) bitmapA else bitmapB
         useA = !useA
-        if (target == null) return transparentBitmap
+        if (target == null) return fallback
 
         val canvas = Canvas(target)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
@@ -115,6 +117,21 @@ class DynamicCaptionBitmapOverlay(
         lastKey = key
         lastReturnedBitmap = target
         return target
+    }
+
+    override fun release() {
+        super.release()
+        recycleBitmaps()
+    }
+
+    private fun recycleBitmaps() {
+        bitmapA?.recycle()
+        bitmapB?.recycle()
+        transparentBitmap?.recycle()
+        bitmapA = null
+        bitmapB = null
+        transparentBitmap = null
+        lastReturnedBitmap = null
     }
 }
 
@@ -186,6 +203,7 @@ class VideoExporter(private val context: Context) {
         mainHandler.post {
             try {
                 val transformer = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
                     .addListener(listener)
                     .build()
                 activeTransformer = transformer

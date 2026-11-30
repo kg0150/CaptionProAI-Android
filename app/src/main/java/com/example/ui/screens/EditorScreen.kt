@@ -62,6 +62,7 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -74,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -138,7 +140,15 @@ fun EditorScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val player = rememberManagedExoPlayer(video.uri)
+    val isExporting = exportState is ExportState.Exporting
+
+    DisposableEffect(view, isExporting) {
+        view.keepScreenOn = isExporting
+        onDispose { view.keepScreenOn = false }
+    }
+
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var seekRequestMs by remember { mutableStateOf<Long?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }

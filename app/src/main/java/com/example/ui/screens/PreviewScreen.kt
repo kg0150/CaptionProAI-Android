@@ -38,12 +38,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,8 +79,14 @@ fun PreviewScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val player = rememberManagedExoPlayer(video.uri)
     val isProcessing = transcriptionState is TranscriptionState.Processing
+
+    DisposableEffect(view, isProcessing) {
+        view.keepScreenOn = isProcessing
+        onDispose { view.keepScreenOn = false }
+    }
 
     BackHandler(enabled = true) {
         if (isProcessing) {

@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import com.example.ai.CaptionTranscriptionService
 import com.example.data.StylePreferencesRepository
-import com.example.media.AudioChunk
 import com.example.media.AudioExtractor
 import com.example.media.ExporterEvent
 import com.example.media.VideoExporter
@@ -131,38 +130,21 @@ class CaptionProViewModel(application: Application) : AndroidViewModel(applicati
 
         transcriptionJob?.cancel()
         transcriptionJob = viewModelScope.launch {
-            var tempChunks: List<AudioChunk> = emptyList()
             try {
                 _transcriptionState.value = TranscriptionState.Processing(
-                    progress = 0.05f,
-                    stageMessage = "Extracting speech audio track..."
+                    progress = 0.03f,
+                    stageMessage = "Starting asynchronous speech pipeline..."
                 )
 
-                tempChunks = AudioExtractor.extractAudioChunks(
+                val result = transcriptionService.transcribeVideo(
                     context = getApplication(),
-                    uri = video.uri,
-                    totalDurationMs = video.durationMs,
-                    onProgress = { extractFraction ->
-                        _transcriptionState.value = TranscriptionState.Processing(
-                            progress = 0.05f + extractFraction * 0.25f,
-                            stageMessage = "Preparing audio (${(extractFraction * 100).toInt()}%)..."
-                        )
-                    }
-                )
-
-                _transcriptionState.value = TranscriptionState.Processing(
-                    progress = 0.35f,
-                    stageMessage = "AI detecting speech & syncing words..."
-                )
-
-                val result = transcriptionService.transcribeChunks(
-                    chunks = tempChunks,
-                    totalVideoDurationMs = video.durationMs.coerceAtLeast(1000L),
+                    videoUri = video.uri,
+                    totalVideoDurationMs = video.durationMs,
                     languageOption = _selectedLanguage.value,
-                    onChunkProgress = { aiFraction ->
+                    onProgress = { progress ->
                         _transcriptionState.value = TranscriptionState.Processing(
-                            progress = 0.35f + aiFraction * 0.62f,
-                            stageMessage = "Synchronizing captions (${(aiFraction * 100).toInt()}%)..."
+                            progress = progress.progressFraction,
+                            stageMessage = progress.stageMessage
                         )
                     }
                 )
@@ -181,8 +163,6 @@ class CaptionProViewModel(application: Application) : AndroidViewModel(applicati
                 _transcriptionState.value = TranscriptionState.Error(
                     e.localizedMessage ?: "Failed to generate captions. Please try again."
                 )
-            } finally {
-                tempChunks.firstOrNull()?.file?.parentFile?.deleteRecursively()
             }
         }
     }
